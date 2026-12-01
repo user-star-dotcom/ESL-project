@@ -10,14 +10,14 @@ static nrfx_pwm_t m_pwm = NRFX_PWM_INSTANCE(LED_PWM_INSTANCE);
 
 static uint16_t m_compare[NRF_PWM_CHANNEL_COUNT];
 
-static nrf_pwm_sequence_t const m_seq = {//d
+static nrf_pwm_sequence_t const m_seq = {
     .values.p_common = m_compare,
     .length          = NRF_PWM_VALUES_LENGTH(m_compare),
     .repeats         = 0,
     .end_delay       = 0,
 };
 
-void led_init(void)//d
+void led_init(void)
 {
     nrfx_pwm_config_t const cfg = {
         .output_pins = {
