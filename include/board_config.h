@@ -33,5 +33,6 @@
 #define BUTTON_DEBOUNCE_MS      30 
 #define BUTTON_DEBOUNCE_TICKS   3
 #define DOUBLE_CLICK_WINDOW_MS  400 
+#define LONG_PRESS_MS           500 //ws6
 
 #endif /* BOARD_CONFIG_H */
