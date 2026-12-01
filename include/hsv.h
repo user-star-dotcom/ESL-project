@@ -10,6 +10,17 @@ typedef enum {
     HSV_COMP_COUNT
 } hsv_component_t;
 
+//++
+typedef struct {
+    float h;   /* 0..360 */
+    float s;   /* 0..100 */
+    float v;   /* 0..100 */
+} hsv_color_t;
+ 
+void hsv_get_color(hsv_color_t * p_color);
+void hsv_set_color(const hsv_color_t * p_color);
+//++
+
 void hsv_init(void);
  
 void hsv_ramp(hsv_component_t comp, bool active);
