@@ -110,3 +110,32 @@ void hsv_log(void)//++
                  (uint32_t)(m_hsv[HSV_SAT] + 0.5f),
                  (uint32_t)(m_hsv[HSV_VAL] + 0.5f));
 }
+
+//++
+void hsv_get_color(hsv_color_t * p_color)//++ Workshop 6
+{
+    if (p_color == NULL) {
+        return;
+    }
+    p_color->h = m_hsv[HSV_HUE];
+    p_color->s = m_hsv[HSV_SAT];
+    p_color->v = m_hsv[HSV_VAL];
+}
+ 
+void hsv_set_color(const hsv_color_t * p_color)//++ Workshop 6
+{
+    if (p_color == NULL) {
+        return;
+    }
+    m_hsv[HSV_HUE] = p_color->h;
+    m_hsv[HSV_SAT] = p_color->s;
+    m_hsv[HSV_VAL] = p_color->v;
+ 
+    //сброс
+    m_dir[HSV_HUE] = 1;
+    m_dir[HSV_SAT] = -1;
+    m_dir[HSV_VAL] = -1;
+    m_ramp_cnt = 0;
+ 
+    hsv_apply();
+}
