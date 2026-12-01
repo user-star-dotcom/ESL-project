@@ -1,18 +1,20 @@
 #include <stdbool.h>
 #include <stdint.h>
-
+ 
 #include "app_error.h"
 #include "app_timer.h"
 #include "nrf_drv_clock.h"
+#include "nrf_pwr_mgmt.h"
 #include "nrf_log.h"
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 #include "nrf_log_backend_usb.h"
-
+ 
 #include "board_config.h"
 #include "button.h"
 #include "led.h"
 #include "hsv.h"
+#include "storage.h"
 
 typedef enum {
     MODE_NONE = 0,/* no input: LED1 is off*/
@@ -23,6 +25,8 @@ typedef enum {
 } input_mode_t;
 
 static input_mode_t m_mode = MODE_NONE;
+
+static bool m_save_pending = false;
 
 APP_TIMER_DEF(m_tick_timer);
 
@@ -91,7 +95,21 @@ static void on_button_double_click(void)
         "none", "hue", "saturation", "value",
     };
     NRF_LOG_INFO("Input mode: %s", NRF_LOG_PUSH(mode_names[m_mode]));
+
+    if (m_mode == MODE_NONE) {
+        m_save_pending = true;
+    }
 }
+
+static void on_long_press_start(void)
+{
+    NRF_LOG_INFO("Long press: start");
+}//++
+ 
+static void on_long_press_end(void)
+{
+    NRF_LOG_INFO("Long press: end");
+}//++
 
 static void clocks_start(void)
 {
@@ -108,6 +126,34 @@ static void logs_init(void)
 {
     APP_ERROR_CHECK(NRF_LOG_INIT(NULL));
     NRF_LOG_DEFAULT_BACKENDS_INIT();
+}
+
+static void storage_init_and_restore(void)//++ Workshop 6
+{
+    APP_ERROR_CHECK_BOOL(storage_init());
+ 
+    hsv_color_t saved;
+    if (storage_load(&saved)) {
+        hsv_set_color(&saved);
+        NRF_LOG_INFO("Color restored: h=%u s=%u v=%u",
+                     (uint32_t)(saved.h + 0.5f),
+                     (uint32_t)(saved.s + 0.5f),
+                     (uint32_t)(saved.v + 0.5f));
+    } else {
+        NRF_LOG_INFO("No saved color, using default");
+    }
+}
+ 
+static void save_color_if_pending(void)//++ Workshop 6
+{
+    if (!m_save_pending) {
+        return;
+    }
+    m_save_pending = false;
+ 
+    hsv_color_t current;
+    hsv_get_color(&current);
+    (void)storage_save(&current);
 }
 
 int main(void)
@@ -127,13 +173,25 @@ int main(void)
     led_mode_init();
     button_init();
     button_set_double_click_handler(on_button_double_click);
+    button_set_long_press_handlers(on_long_press_start, on_long_press_end);
     hsv_init();
+
+    storage_init_and_restore();//after hsv_init!
 
     NRF_LOG_INFO("ESL HSV project started (device ID %s)",
                  NRF_LOG_PUSH(DEVICE_ID_STRING));
 
+    //for (;;) {
+        //LOG_BACKEND_USB_PROCESS();
+        //NRF_LOG_PROCESS();
+    //}
+
     for (;;) {
+        if (NRF_LOG_PROCESS() == false) {
+            nrf_pwr_mgmt_run();
+        }
         LOG_BACKEND_USB_PROCESS();
-        NRF_LOG_PROCESS();
+ 
+        save_color_if_pending();
     }
 }
