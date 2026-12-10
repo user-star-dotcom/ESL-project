@@ -2,6 +2,7 @@
 #define HSV_H
  
 #include <stdbool.h>
+#include <stdint.h>
  
 typedef enum {
     HSV_HUE = 0,   /* оттенок, 0..360 градусов       */
@@ -30,5 +31,7 @@ void hsv_apply(void);
 float hsv_get(hsv_component_t comp);
 
 void hsv_log(void);
+
+void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b);//++ws7
  
 #endif /* HSV_H */
