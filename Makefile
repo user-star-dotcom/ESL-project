@@ -11,6 +11,19 @@ $(OUTPUT_DIRECTORY)/nrf52840_xxaa.out: \
   #LINKER_SCRIPT  := blinky_gcc_nrf52.ld
   LINKER_SCRIPT := $(SDK_ROOT)/examples/peripheral/blinky/pca10059/mbr/armgcc/blinky_gcc_nrf52.ld
 
+# Workshop 7: compile-time switch for the USB CLI.
+#make ESTC_USB_CLI_ENABLED=0 - build without the USB CLI
+#make ESTC_USB_CLI_ENABLED=1 - build with the USB CLI (default)
+ifeq ($(ESTC_USB_CLI_ENABLED),)
+ESTC_USB_CLI_ENABLED := 1
+endif
+CFLAGS += -DESTC_USB_CLI_ENABLED=$(ESTC_USB_CLI_ENABLED)
+ 
+ifeq ($(ESTC_USB_CLI_ENABLED),1)
+SRC_FILES += $(PROJ_DIR)/src/cli.c
+endif
+#++
+
 # Source files common to all targets
 SRC_FILES += \
   $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52840.S \

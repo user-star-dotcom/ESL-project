@@ -139,3 +139,43 @@ void hsv_set_color(const hsv_color_t * p_color)//++ Workshop 6
  
     hsv_apply();
 }
+
+
+//RGB -> HSV //++wws7
+void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    float rf = r / 255.0f;
+    float gf = g / 255.0f;
+    float bf = b / 255.0f;
+ 
+    float max = rf;
+    if (gf > max) { max = gf; }
+    if (bf > max) { max = bf; }
+ 
+    float min = rf;
+    if (gf < min) { min = gf; }
+    if (bf < min) { min = bf; }
+ 
+    float delta = max - min;
+ 
+    float h = 0.0f;
+    float s = (max > 0.0f) ? (delta / max) * 100.0f : 0.0f;
+    float v = max * 100.0f;
+ 
+    if (delta > 0.0f) {
+        if (max == rf) {
+            h = 60.0f * fmodf((gf - bf) / delta, 6.0f);
+        } else if (max == gf) {
+            h = ((bf - rf) / delta + 2.0f) * 60.0f;
+        } else {
+            h = ((rf - gf) / delta + 4.0f) * 60.0f;
+        }
+        if (h < 0.0f) {
+            h += 360.0f;
+        }
+    }
+ 
+    hsv_color_t color = { .h = h, .s = s, .v = v };
+    hsv_set_color(&color);
+}
+//

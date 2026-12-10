@@ -16,6 +16,16 @@
 #include "hsv.h"
 #include "storage.h"
 
+//++
+#ifndef ESTC_USB_CLI_ENABLED
+#define ESTC_USB_CLI_ENABLED 1
+#endif
+ 
+#if ESTC_USB_CLI_ENABLED
+#include "cli.h"   //7
+#endif
+//++
+
 typedef enum {
     MODE_NONE = 0,/* no input: LED1 is off*/
     MODE_HUE,/* hue: LED1 blinking slowly*/
@@ -177,6 +187,13 @@ int main(void)
     hsv_init();
 
     storage_init_and_restore();//after hsv_init!
+    //Wsp 7
+    #if ESTC_USB_CLI_ENABLED
+        cli_init();
+        NRF_LOG_INFO("USB CLI enabled");
+    #else
+        NRF_LOG_INFO("USB CLI disabled");
+    #endif//
 
     NRF_LOG_INFO("ESL HSV project started (device ID %s)",
                  NRF_LOG_PUSH(DEVICE_ID_STRING));
