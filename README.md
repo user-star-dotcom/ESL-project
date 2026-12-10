@@ -1,1 +1,4 @@
 # ESL-project
+
+make ESTC_USB_CLI_ENABLED=1
+make ESTC_USB_CLI_ENABLED=0 
