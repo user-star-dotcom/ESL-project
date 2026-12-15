@@ -21,6 +21,7 @@ CFLAGS += -DESTC_USB_CLI_ENABLED=$(ESTC_USB_CLI_ENABLED)
  
 ifeq ($(ESTC_USB_CLI_ENABLED),1)
 SRC_FILES += $(PROJ_DIR)/src/cli.c
+SRC_FILES += $(PROJ_DIR)/src/palette.c
 endif
 #++
 

@@ -33,5 +33,7 @@ float hsv_get(hsv_component_t comp);
 void hsv_log(void);
 
 void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b);//++ws7
+
+void hsv_from_rgb(uint8_t r, uint8_t g, uint8_t b, hsv_color_t * p_color);//++ws8
  
 #endif /* HSV_H */
