@@ -1,230 +1,196 @@
-#include <stdbool.h>
-#include <stdint.h>
- 
-#include "app_error.h"
-#include "app_timer.h"
-#include "nrf_drv_clock.h"
-#include "nrf_pwr_mgmt.h"
-#include "nrf_log.h"
-#include "nrf_log_ctrl.h"
-#include "nrf_log_default_backends.h"
-#include "nrf_log_backend_usb.h"
- 
-#include "board_config.h"
-#include "button.h"
-#include "led.h"
-#include "hsv.h"
 #include "storage.h"
-
-//++
-#ifndef ESTC_USB_CLI_ENABLED
-#define ESTC_USB_CLI_ENABLED 1
-#endif
  
-#if ESTC_USB_CLI_ENABLED
-#include "cli.h"   //7
-#include "palette.h" //8
-#endif
-//++
+#include "fds.h"
+#include "app_error.h"
+#include "nrf_log.h"
+ 
+#define STORAGE_FILE_ID     0x2026
+#define STORAGE_REC_KEY     0x2027
+#define STORAGE_PALETTE_KEY 0x2028
+ 
+#define STORAGE_MAGIC 0x48535636u // "HSV6" в ASCII
+#define STORAGE_MAGIC_PAL 0x50414C38u /*"PAL8"*/
 
-static bool m_save_pending = false;///////
+typedef struct {
+    uint32_t    magic;
+    hsv_color_t color;
+} storage_color_t;
 
-#if ESTC_USB_CLI_ENABLED
-static void on_cli_color_changed(void)
+typedef struct {
+    uint32_t magic;
+    uint8_t count;
+    palette_entry_t entries[STORAGE_PALETTE_MAX];
+} storage_palette_t;
+
+static storage_color_t m_write_buf;
+static storage_palette_t m_palette_buf;
+
+static bool              m_fds_ready;
+
+static fds_record_desc_t m_desc;
+static bool              m_have_record;
+
+static fds_record_desc_t m_palette_desc;//палитра (WS8)
+static bool              m_have_palette_record;
+ 
+static void fds_evt_handler(fds_evt_t const * p_evt)
 {
-    m_save_pending=true;
-}
-#endif
-
-typedef enum {
-    MODE_NONE = 0,/* no input: LED1 is off*/
-    MODE_HUE,/* hue: LED1 blinking slowly*/
-    MODE_SAT,/* sat: LED1 blinking fast*/
-    MODE_VAL,/* val: LED1 is on */
-    MODE_COUNT
-} input_mode_t;
-
-static input_mode_t m_mode = MODE_NONE;
-
-//static bool m_save_pending = false;
-
-APP_TIMER_DEF(m_tick_timer);
-
-static hsv_component_t mode_to_component(input_mode_t mode)
-{
-    switch (mode) {
-    case MODE_HUE: return HSV_HUE;
-    case MODE_SAT: return HSV_SAT;
-    case MODE_VAL: return HSV_VAL;
-    default: return HSV_COMP_COUNT;// MODE_NONE
-    }
-}
-
-static void mode_led_update(void)
-{
-    static uint16_t blink_cnt;
-
-    switch (m_mode) {
-    case MODE_NONE:
-        led_mode_set(false);
-        blink_cnt = 0;
+    switch (p_evt->id) {
+    case FDS_EVT_INIT:
+        APP_ERROR_CHECK_BOOL(p_evt->result == NRF_SUCCESS);
+        m_fds_ready = true;
         break;
-
-    case MODE_VAL:
-        led_mode_set(true);
-        blink_cnt = 0;
+ 
+    case FDS_EVT_WRITE:
+    case FDS_EVT_UPDATE:
+        NRF_LOG_INFO("Storage: color saved (result %u)", p_evt->result);
         break;
-
-    case MODE_HUE:
-        led_mode_set(blink_cnt < BLINK_SLOW_HALF_TICKS);
-        if (++blink_cnt >= 2 * BLINK_SLOW_HALF_TICKS) {
-            blink_cnt = 0;
-        }
-        break;
-
-    case MODE_SAT:
-        led_mode_set(blink_cnt < BLINK_FAST_HALF_TICKS);
-        if (++blink_cnt >= 2 * BLINK_FAST_HALF_TICKS) {
-            blink_cnt = 0;
-        }
-        break;
-
+ 
     default:
         break;
     }
 }
-
-static void tick_handler(void * p_context)
+ 
+bool storage_init(void)
 {
-    (void)p_context;
+    ret_code_t rc;
 
-    hsv_component_t comp = mode_to_component(m_mode);
-    if (comp != HSV_COMP_COUNT) {
-        hsv_ramp(comp, button_is_pressed());
+    rc = fds_register(fds_evt_handler);
+    if (rc != NRF_SUCCESS) {
+        NRF_LOG_ERROR("fds_register failed: %u", rc);
+        return false;
     }
-    hsv_apply();
-
-    mode_led_update();
+ 
+    rc = fds_init();
+    if (rc != NRF_SUCCESS) {
+        NRF_LOG_ERROR("fds_init failed: %u", rc);
+        return false;
+    }
+ 
+    return m_fds_ready;
 }
-
-static void on_button_double_click(void)
+ 
+bool storage_load(hsv_color_t * p_color)
 {
-    m_mode = (input_mode_t)((m_mode + 1) % MODE_COUNT);
-
-    static char * const mode_names[] = {
-        "none", "hue", "saturation", "value",
+    fds_flash_record_t flash_record;
+    fds_find_token_t   token = {0};
+    storage_color_t const * p_stored;
+    bool ok = false;
+ 
+    if (fds_record_find(STORAGE_FILE_ID, STORAGE_REC_KEY,
+                        &m_desc, &token) != NRF_SUCCESS) {
+        return false;//1й запуск
+    }
+    m_have_record = true;
+ 
+    if (fds_record_open(&m_desc, &flash_record) != NRF_SUCCESS) {
+        return false;
+    }
+ 
+    p_stored = (storage_color_t const *)flash_record.p_data;
+    if (p_stored->magic == STORAGE_MAGIC) {
+        *p_color = p_stored->color;
+        ok = true;
+    }
+    (void)fds_record_close(&m_desc);
+ 
+    return ok;
+}
+ 
+bool storage_save(const hsv_color_t * p_color)
+{
+    fds_record_t record = {
+        .file_id         = STORAGE_FILE_ID,
+        .key             = STORAGE_REC_KEY,
+        .data.p_data     = &m_write_buf,
+        .data.length_words = sizeof(m_write_buf) / sizeof(uint32_t),
     };
-    NRF_LOG_INFO("Input mode: %s", NRF_LOG_PUSH(mode_names[m_mode]));
-
-    if (m_mode == MODE_NONE) {
-        m_save_pending = true;
-    }
-}
-
-static void on_long_press_start(void)
-{
-    NRF_LOG_INFO("Long press: start");
-}//++
  
-static void on_long_press_end(void)
-{
-    NRF_LOG_INFO("Long press: end");
-}//++
-
-static void clocks_start(void)
-{
-    if (!nrf_drv_clock_init_check()) {
-        APP_ERROR_CHECK(nrf_drv_clock_init());
-    }
-
-    nrf_drv_clock_lfclk_request(NULL);
-    while (!nrf_drv_clock_lfclk_is_running()) {
-    }
-}
-
-static void logs_init(void)
-{
-    APP_ERROR_CHECK(NRF_LOG_INIT(NULL));
-    NRF_LOG_DEFAULT_BACKENDS_INIT();
-}
-
-static void storage_init_and_restore(void)//++ Workshop 6
-{
-    APP_ERROR_CHECK_BOOL(storage_init());
+    m_write_buf.magic = STORAGE_MAGIC;
+    m_write_buf.color = *p_color;
  
-    hsv_color_t saved;
-    if (storage_load(&saved)) {
-        hsv_set_color(&saved);
-        NRF_LOG_INFO("Color restored: h=%u s=%u v=%u",
-                     (uint32_t)(saved.h + 0.5f),
-                     (uint32_t)(saved.s + 0.5f),
-                     (uint32_t)(saved.v + 0.5f));
+    ret_code_t rc;
+    if (m_have_record) {
+        rc = fds_record_update(&m_desc, &record);
     } else {
-        NRF_LOG_INFO("No saved color, using default");
-    }
-}
- 
-static void save_color_if_pending(void)//++ Workshop 6
-{
-    if (!m_save_pending) {
-        return;
-    }
-    m_save_pending = false;
- 
-    hsv_color_t current;
-    hsv_get_color(&current);
-    (void)storage_save(&current);
-}
-
-int main(void)
-{
-    clocks_start();
-    logs_init();
-
-    APP_ERROR_CHECK(app_timer_init());
-    APP_ERROR_CHECK(app_timer_create(&m_tick_timer,
-                                     APP_TIMER_MODE_REPEATED,
-                                     tick_handler));
-    APP_ERROR_CHECK(app_timer_start(m_tick_timer,
-                                    APP_TIMER_TICKS(APP_TICK_MS),
-                                    NULL));
-
-    led_init();
-    led_mode_init();
-    button_init();
-    button_set_double_click_handler(on_button_double_click);
-    button_set_long_press_handlers(on_long_press_start, on_long_press_end);
-    hsv_init();
-
-    storage_init_and_restore();//after hsv_init!
-    //Wsp 7
-    #if ESTC_USB_CLI_ENABLED
-        palette_init();//
-        cli_init();
-        cli_set_color_changed_handler(on_cli_color_changed);
-        NRF_LOG_INFO("USB CLI enabled");
-    #else
-        NRF_LOG_INFO("USB CLI disabled");
-    #endif//
-
-    NRF_LOG_INFO("ESL HSV project started (device ID %s)",
-                 NRF_LOG_PUSH(DEVICE_ID_STRING));
-
-    //for (;;) {
-        //LOG_BACKEND_USB_PROCESS();
-        //NRF_LOG_PROCESS();
-    //}
-
-    for (;;) {
-        if (NRF_LOG_PROCESS() == false) {
-            nrf_pwr_mgmt_run();
+        rc = fds_record_write(&m_desc, &record);
+        if (rc == NRF_SUCCESS) {
+            m_have_record = true;
         }
-        LOG_BACKEND_USB_PROCESS();
- 
-        save_color_if_pending();
-
-        #if ESTC_USB_CLI_ENABLED
-        palette_flush();
-        #endif
     }
+ 
+    if (rc != NRF_SUCCESS) {
+        NRF_LOG_WARNING("Storage: save failed: %u", rc);
+        return false;
+    }
+    return true;
+}
+
+bool storage_palette_load(palette_entry_t * p_entries, uint8_t * p_count)
+{
+    fds_flash_record_t        flash_record;
+    fds_find_token_t          token = {0};
+    storage_palette_t const * p_stored;
+    bool                      ok = false;
+ 
+    /* первого запуска палитра ещё не записана - это не ошибка */
+    if (fds_record_find(STORAGE_FILE_ID, STORAGE_PALETTE_KEY,
+                        &m_palette_desc, &token) != NRF_SUCCESS) {
+        return false;
+    }
+    m_have_palette_record = true;
+ 
+    if (fds_record_open(&m_palette_desc, &flash_record) != NRF_SUCCESS) {
+        return false;
+    }
+ 
+    p_stored = (storage_palette_t const *)flash_record.p_data;
+    if ((p_stored->magic == STORAGE_MAGIC_PAL) &&
+        (p_stored->count > 0) &&
+        (p_stored->count <= STORAGE_PALETTE_MAX)) {
+        memcpy(p_entries, p_stored->entries,
+               p_stored->count * sizeof(palette_entry_t));
+        *p_count = p_stored->count;
+        ok = true;
+    }
+    (void)fds_record_close(&m_palette_desc);
+ 
+    return ok;
+}
+
+bool storage_palette_save(const palette_entry_t * p_entries, uint8_t count)
+{
+    if ((p_entries == NULL) || (count > STORAGE_PALETTE_MAX)) {
+        return false;
+    }
+ 
+    /* пишем всегда все 10 слотов: размер записи во flash постоянный,
+     * валидны первые count записей */
+    m_palette_buf.magic = STORAGE_MAGIC_PAL;
+    m_palette_buf.count = count;
+    memcpy(m_palette_buf.entries, p_entries,
+           STORAGE_PALETTE_MAX * sizeof(palette_entry_t));
+ 
+    fds_record_t record = {
+        .file_id           = STORAGE_FILE_ID,
+        .key               = STORAGE_PALETTE_KEY,
+        .data.p_data       = &m_palette_buf,
+        .data.length_words = sizeof(m_palette_buf) / sizeof(uint32_t),
+    };
+ 
+    ret_code_t rc;
+    if (m_have_palette_record) {
+        rc = fds_record_update(&m_palette_desc, &record);
+    } else {
+        rc = fds_record_write(&m_palette_desc, &record);
+        if (rc == NRF_SUCCESS) {
+            m_have_palette_record = true;
+        }
+    }
+ 
+    if (rc != NRF_SUCCESS) {
+        NRF_LOG_WARNING("Storage: palette save failed: %u", rc);
+        return false;
+    }
+    return true;
 }
