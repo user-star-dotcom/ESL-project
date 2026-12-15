@@ -23,8 +23,18 @@
  
 #if ESTC_USB_CLI_ENABLED
 #include "cli.h"   //7
+#include "palette.h" //8
 #endif
 //++
+
+static bool m_save_pending = false;///////
+
+#if ESTC_USB_CLI_ENABLED
+static void on_cli_color_changed(void)
+{
+    m_save_pending=true;
+}
+#endif
 
 typedef enum {
     MODE_NONE = 0,/* no input: LED1 is off*/
@@ -36,7 +46,7 @@ typedef enum {
 
 static input_mode_t m_mode = MODE_NONE;
 
-static bool m_save_pending = false;
+//static bool m_save_pending = false;
 
 APP_TIMER_DEF(m_tick_timer);
 
@@ -189,7 +199,9 @@ int main(void)
     storage_init_and_restore();//after hsv_init!
     //Wsp 7
     #if ESTC_USB_CLI_ENABLED
+        palette_init();//
         cli_init();
+        cli_set_color_changed_handler(on_cli_color_changed);
         NRF_LOG_INFO("USB CLI enabled");
     #else
         NRF_LOG_INFO("USB CLI disabled");
@@ -210,5 +222,9 @@ int main(void)
         LOG_BACKEND_USB_PROCESS();
  
         save_color_if_pending();
+
+        #if ESTC_USB_CLI_ENABLED
+        palette_flush();
+        #endif
     }
 }
