@@ -141,9 +141,13 @@ void hsv_set_color(const hsv_color_t * p_color)//++ Workshop 6
 }
 
 
-//RGB -> HSV //++wws7
-void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b)
+//* RGB -> HSV без изменения текущего цвета Ws8 */
+void hsv_from_rgb(uint8_t r, uint8_t g, uint8_t b, hsv_color_t * p_color)
 {
+    if (p_color == NULL) {
+        return;
+    }
+ 
     float rf = r / 255.0f;
     float gf = g / 255.0f;
     float bf = b / 255.0f;
@@ -175,7 +179,15 @@ void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b)
         }
     }
  
-    hsv_color_t color = { .h = h, .s = s, .v = v };
+    p_color->h = h;
+    p_color->s = s;
+    p_color->v = v;
+}
+ 
+void hsv_set_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    hsv_color_t color;
+    hsv_from_rgb(r, g, b, &color);
     hsv_set_color(&color);
 }
 //
